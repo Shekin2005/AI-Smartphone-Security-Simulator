@@ -14,6 +14,44 @@ rather than asserted.
 
 ---
 
+## What this project is about
+
+Security tooling is easy to run and hard to evaluate. A scanner prints a list of
+findings, and the number that matters — how many real flaws it *missed* — is
+never on the page. Vendor benchmarks rarely help, because the target is usually
+unknown and the ground truth is the vendor's own opinion.
+
+This project takes the opposite route. It builds a small but realistic web
+system whose flaws are **planted and documented in advance**, then attacks that
+system with three independent engines and scores each one against that known
+truth. Recall and false positives become arithmetic rather than assertion.
+
+Three questions drive the design:
+
+1. **Can a deterministic scanner and an LLM agent be compared honestly?** Both
+   are pointed at the same target, and both are scored against the same answer
+   key. Neither gets to mark its own homework.
+2. **What does an agent actually do that a script cannot?** The agent chooses
+   its own requests, so its transcript shows the reasoning a fixed suite cannot
+   have — and also the mistakes a fixed suite never makes.
+3. **Does the vulnerable code look like a real mistake?** Every flaw is the kind
+   that ships in production: an ownership check written against the wrong
+   column, a lockout that resets itself, a query built by string concatenation.
+   Most of the application is hardened correctly, which is what makes the narrow
+   failures interesting instead of trivial.
+
+The deliverable is not "a vulnerable app". It is a **measurement**: a target with
+a published answer key, three engines run against it, and a comparison that
+states its own limits — single-run samples, a small model, and checks that are
+environment-dependent.
+
+What the project is *not*: it targets no external system, its probes are
+read-only apart from a single audit row per run, and every finding it reports
+was produced by running the code rather than written by hand. The accounts,
+balances and grades are invented; the attacks against them are real.
+
+---
+
 ## What is in the phone
 
 | App | What it is |
@@ -51,6 +89,208 @@ imperfect — that is what the pentest tooling exists to find.
 Three containers. The pentest tooling runs **inside** the app container, so there
 is no scanner service, no Docker socket, and no second network surface. Only
 Caddy publishes a port; the database is reachable only on the internal network.
+
+---
+
+## Technical areas
+
+Each area below states what is implemented, where it lives, and how it is
+verified. The deliberate weaknesses are named alongside the hardening, because
+the contrast is the subject of the project.
+
+| Area | Where | Verified by |
+| --- | --- | --- |
+| Authentication and MFA | `server.js` `/api/auth/*` | suite checks 1–4, manual login |
+| Secret encryption at rest | `server.js` `encrypt`/`decrypt` | decrypt round-trip on every login |
+| Session management | `server.js` session block | cookie-flag and cache-header checks |
+| Origin and CSRF controls | `server.js` origin guard | mismatched-`Origin` 403 |
+| Access control | `school-routes.js`, bank routes | tuition IDOR plus a negative control |
+| Injection handling | `/api/lab/exploit/sqli` | parameterised vs concatenated query |
+| Rate limiting | `/api/auth` limiter | 429 after repeated failures |
+| Database and schema | `schema.sql` + 9 more `*.sql` | bootstrap applies 10/10 |
+| Containerisation | `docker-compose.yml`, `Dockerfile` | clean-clone build |
+| Proxy and transport | `Caddyfile`, Tailscale Funnel | `X-Forwarded-Proto`, HTTPS |
+| Response hardening | Helmet, cache middleware | header assertions |
+| The three engines | `tools/` | each produces its own report |
+| Measurement | `tools/compare-engines.mjs` | recall and false positives |
+
+### Authentication and multi-factor
+
+Passwords are hashed with **argon2id** at the library's default cost parameters
+and never stored or logged in plaintext. The second factor is **TOTP** (RFC 6238,
+30-second step), enrolled per account and required before any session becomes
+usable: `POST /api/auth/login` validates the password and returns
+`{"next":"verify"}`, and only `POST /api/auth/verify` promotes the session.
+
+Hardening that exists and is checked each run: the session identifier is
+**regenerated** on successful login, so a pre-authentication cookie cannot be
+reused; the replay counter (`last_totp_step`) rejects a code that has already
+been spent inside its window; unknown and known usernames return an identical
+error, so the login form cannot be used to enumerate accounts; and registration
+cannot mint an administrator.
+
+One weakness is planted on purpose. The failed-attempt counter **resets itself**
+at two failures instead of accumulating, and the lock only engages at a threshold
+that the reset keeps it from reaching. The practical effect is two guesses per
+window, indefinitely — a lockout that only looks like one. It is documented in
+`tools/out/PENTEST-REPORT.md` rather than fixed, because catching it is one of
+the things the suite is for.
+
+### Cryptographic handling of secrets
+
+TOTP seeds must be recoverable to verify a code, so they are encrypted rather
+than hashed: **AES-256-GCM**, a fresh 12-byte IV per record, and the result
+stored as base64 of `iv || authTag || ciphertext`. The tag makes tampering
+detectable instead of silently producing a wrong code.
+
+The key comes from `TOTP_ENCRYPTION_KEY` and must be 64 hex characters; the
+bootstrap refuses to start otherwise, which prevents the far worse outcome of
+running with a key nobody can reproduce. Changing that key invalidates every
+enrolment, so it is the one value that must survive a migration intact.
+
+### Session management
+
+Sessions are stored in PostgreSQL through `connect-pg-simple`, not in memory, so
+a restart does not sign everyone out and more than one instance could share
+them. The cookie is `sim.sid` with `HttpOnly`, `SameSite=strict`, a 15-minute
+lifetime, and `Secure` set **only when the public origin is HTTPS** — a
+`Secure` cookie presented over plain HTTP is silently dropped by the browser,
+which is what made local login appear to fail before that distinction existed.
+
+### Origin and CSRF controls
+
+Every state-changing request is compared against `PUBLIC_ORIGIN`. A mismatched
+`Origin` gets `403`; a request with **no** `Origin` is allowed, because non-browser
+clients (the scanners, `curl`) legitimately omit it, and requiring it would break
+them without adding protection. `SameSite=strict` on the session cookie carries
+the same defence independently.
+
+This is also the most common cause of "the site is broken": if `PUBLIC_ORIGIN`
+does not match the browser URL exactly — scheme, host and port — every POST is
+refused while GETs keep working.
+
+### Access control
+
+Most routes bind queries to the server-side session rather than to client input:
+`WHERE user_id = $1` with the identifier taken from `req.session`, so a request
+cannot ask for someone else's records.
+
+Two things make that worth reading. First, **one route deliberately breaks the
+rule** — the tuition lookup takes a student identifier from the URL path and
+scopes the query by it, so any signed-in bank user can read any student's name
+and balance. That is the headline finding. Second, the Acadia equivalent is kept
+correct as a **negative control**: it ignores a `?student_id=` parameter and
+returns only the caller's own enrolments. A scanner that reports both as
+vulnerable is wrong, and having the control proves the difference is real rather
+than an artefact of the test.
+
+### Injection handling
+
+The lab endpoint runs the *same* query twice: once with a bound parameter and
+once with the value concatenated into the SQL string. The first returns nothing
+for `' OR '1'='1`; the second returns every row. Showing both side by side is the
+point — a payload that "works" proves little unless the safe version of the same
+query demonstrably resists it.
+
+The write surface is deliberately tiny: the injected statement runs inside a
+`READ ONLY` transaction, its target rows are pinned by a `MATERIALIZED` CTE, and
+it cannot reach another table. The demonstration leaks planted rows, not the
+user table.
+
+### Rate limiting
+
+`express-rate-limit` guards `/api/auth` at 30 requests per 15 minutes with
+`skipSuccessfulRequests`, so ordinary use never consumes the budget. Two details
+matter: the key combines the client address with the account, using
+`ipKeyGenerator` so IPv6 clients cannot trivially rotate addresses; and
+`/api/auth/verify` carries no username, so it falls back to the pending account
+already on the session. Keying on address alone would have put every user behind
+the proxy into one bucket, and 30 wrong codes from anyone would have locked out
+MFA for everyone.
+
+### Database and schema
+
+**29 tables across 10 SQL files**, covering users, sessions, banking, the Acadia
+catalogue and enrolments, degree progress, financial aid and the lab fixtures.
+
+The files are not numbered and their dependencies do not follow alphabetical
+order — one file creates tables that four earlier-sorting files read. Rather than
+hard-code an order that would break the next time a file was added,
+`docker/bootstrap.mjs` makes repeated passes and retries whatever failed, stopping
+when a pass makes no progress. On a clean database that resolves in two passes
+and applies ten of ten files, which is the line to look for in the log.
+
+Seeding runs only when the `users` table is empty, so a restart never overwrites
+accounts you created yourself.
+
+### Containerisation and orchestration
+
+Three services: `caddy` publishes the only host port, `app` runs the simulator
+and the scan tooling, and `db` holds PostgreSQL on the internal network with no
+published port. The app image runs as an unprivileged user under `tini` for
+signal handling, and **never receives a Docker socket** — a socket in a publicly
+reachable application is equivalent to root on the host. Health checks gate
+startup so the app does not boot against a database that is not listening yet.
+
+### Reverse proxy and transport
+
+Caddy terminates HTTP and forwards to the app; Tailscale Funnel supplies the
+public HTTPS endpoint. The proxy sets `X-Forwarded-Proto`, without which the app
+sees an insecure request behind TLS and withholds the `Secure` cookie — login
+appears to succeed and every later request is unauthenticated.
+
+One asymmetry is deliberate: the in-container scanners attack `TOOL_BASE_URL`
+(loopback), because the public origin resolves to Caddy in a *different*
+container and is unreachable from inside. The Shannon bridge uses the public
+origin, because it runs on the host and must reach the deployment the way a
+browser does.
+
+### Response hardening
+
+Helmet sets the usual header set, including a `script-src 'self'` CSP — which is
+why every client-side script in this project is an external file and inline
+`<script>` blocks silently fail. `/api/auth` additionally sends
+`Cache-Control: no-store` and `Pragma: no-cache`, so a shared machine cannot
+replay a credential-bearing response from cache. Helmet does not set those, which
+is exactly the kind of gap a header check exists to find.
+
+### The three assessment engines
+
+| Engine | What it is | Output |
+| --- | --- | --- |
+| **Deterministic suite** | `tools/pentest-suite.mjs`, **12 fixed checks**. Same requests every run, so results are comparable across runs. | `PENTEST-REPORT.md` |
+| **AI agent** | `tools/ai-agent.mjs`. An LLM chooses requests from a three-tool schema (`http_request`, `record_finding`, `finish`), so the path is not fixed. | `AI-AGENT-REPORT.md` |
+| **Shannon** | An external multi-agent pipeline run under WSL2 and driven through a bridge, because it needs Docker and the app container deliberately has none. | `tools/out/shannon/` |
+
+### Measurement methodology
+
+The comparison rests on three ideas, and the honesty of the result depends on all
+three.
+
+**Ground truth first.** The planted flaws are enumerated before any engine runs,
+so scoring is against a fixed answer key rather than against whichever tool ran
+first.
+
+**Two counts for the agent.** What the model *claims* and what its traffic
+*proves* are recorded separately. A model can walk straight into a vulnerability
+and never name it, or name something that its own responses contradict; collapsing
+both into one number hides which happened. Every model claim is re-scored against
+the responses the model actually received.
+
+**Limits stated, not hidden.** The AI column is a single run rather than an
+average; the model is small; and one check is environment-dependent — the HTTPS
+redirect probe reports *inconclusive* on a loopback address over plain HTTP,
+because a missing redirect and an absent HTTPS listener look identical from
+there. Those caveats are in the report, not in a footnote.
+
+### Streaming, reporting and caching
+
+Both engines are driven from the browser over **Server-Sent Events**: the server
+spawns the script, streams its stdout as `log` frames, and closes with a `done`
+frame carrying the exit status. That is why the terminal on screen is the real
+tool's output rather than a re-rendering of it. Reports are served from
+`/api/pentest/report` and `/api/ai-agent/report`, both behind the same
+session and origin checks as everything else.
 
 ---
 

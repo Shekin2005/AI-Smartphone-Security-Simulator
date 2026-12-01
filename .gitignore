@@ -23,3 +23,10 @@ docs/PROFESSOR-ADMIN-ACCESS.*
 
 # Watchdog output (machine-specific, rewritten every few minutes)
 tools/out/keep-site-up.log
+
+# Dated AI-agent run output. Each run writes its own directory; the curated
+# reports live directly in tools/out/ and stay tracked.
+tools/out/ai-run-*/
+
+# ...except the verified run whose numbers the comparison report cites.
+!tools/out/ai-run-local-qwen25/
