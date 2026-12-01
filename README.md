@@ -297,8 +297,7 @@ node create-scan-account.js --app acadia --role admin --username professor --pas
 | Every TOTP code is rejected | The authenticator's clock has drifted | Enable automatic time sync, or use `node tools/totp-code.mjs <SECRET>` |
 | Scan buttons report a connection error | `TOOL_BASE_URL` points somewhere the app cannot reach | Leave it at the default `http://127.0.0.1:3000` for a Docker stack |
 | AI agent finishes with no findings | Free LLM key rate-limited or revoked | Set `AI_LLM_KEY` to your own key from <https://build.nvidia.com> |
-
-```
+| App restarts and the site will not load, `ECONNREFUSED 127.0.0.1:5432` in the log | Compose read a `.env` file in the directory and substituted its localhost `DATABASE_URL`; inside the container that address is the app itself | Handled by `docker/entrypoint.sh`, which rebuilds the URL against `db`; pull and rebuild |
 
 ---
 
