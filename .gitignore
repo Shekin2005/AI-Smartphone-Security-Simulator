@@ -20,3 +20,6 @@ dist/
 
 # credential-bearing access sheets
 docs/PROFESSOR-ADMIN-ACCESS.*
+
+# Watchdog output (machine-specific, rewritten every few minutes)
+tools/out/keep-site-up.log
