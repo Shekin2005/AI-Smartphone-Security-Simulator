@@ -47,6 +47,13 @@ const LLM_BASE = process.env.AI_LLM_BASE || "https://integrate.api.nvidia.com/v1
 // used before (about 26 s for a 16-token reply, which stalled real runs).
 const LLM_MODEL = process.env.AI_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b";
 
+// Describes the endpoint truthfully in the console and in the written report.
+// A local Ollama instance is not a hosted service, and calling it one would
+// misstate where the model ran in a document that may be submitted for review.
+const LLM_PROVIDER = /localhost|127\.0\.0\.1|host\.docker\.internal/.test(LLM_BASE)
+  ? "local endpoint, no account or key required"
+  : "free hosted endpoint, no paid credits";
+
 // If the primary model errors or times out, try this one before failing the run.
 const MODEL_FALLBACK = [
   LLM_MODEL,
@@ -444,6 +451,18 @@ async function callModel(messages) {
     } catch (error) {
       lastError = error;
       console.log(`\n[!] ${model}: ${error.message}`);
+
+      // An auth rejection is not a model problem, so name the real cause once
+      // instead of letting the run fail with only "LLM error".
+      if (/LLM (401|402|403)/.test(error.message)) {
+        console.log("");
+        console.log(`    The endpoint at ${LLM_BASE} refused this credential.`);
+        console.log("    Nothing about the target or the model is at fault. Options:");
+        console.log("      - use a local model:  AI_LLM_BASE=http://host.docker.internal:11434/v1");
+        console.log("                            AI_MODEL=qwen2.5:3b   (run: ollama pull qwen2.5:3b)");
+        console.log("      - use your own key:   AI_LLM_KEY=nvapi-...   (free at https://build.nvidia.com)");
+        console.log("");
+      }
     }
   }
 
@@ -565,7 +584,7 @@ async function main() {
   console.log("THIN AI PENTEST AGENT");
   console.log("=".repeat(64));
   console.log(`Target : ${BASE}`);
-  console.log(`Model  : ${LLM_MODEL} (free endpoint)`);
+  console.log(`Model  : ${LLM_MODEL} (${LLM_PROVIDER})`);
   console.log(`Steps  : max ${MAX_STEPS}`);
   console.log("");
 
@@ -751,7 +770,7 @@ async function main() {
   lines.push("");
   lines.push(`**Scope:** ${TARGET === "both" ? "bank and school applications" : `${TARGET} application only`}`);
   lines.push("");
-  lines.push(`**Model:** \`${activeModel}\` (free hosted endpoint, no paid credits)`);
+  lines.push(`**Model:** \`${activeModel}\` (${LLM_PROVIDER})`);
   lines.push("");
   lines.push(`**Date:** ${new Date().toISOString()}`);
   lines.push("");
@@ -851,8 +870,15 @@ async function main() {
   lines.push("");
   lines.push("## Notes");
   lines.push("");
-  lines.push("The model is free and hosted, so it is slower than a frontier model and may");
-  lines.push("miss subtler issues. Findings above are limited to what it actually observed.");
+  const localModel = /localhost|127\.0\.0\.1|host\.docker\.internal/.test(LLM_BASE);
+  lines.push(
+    localModel
+      ? "The model ran locally, so this run needed no account, key or paid credits. A small model"
+      : "The model is free and hosted, so it is slower than a frontier model and may"
+  );
+  lines.push("of this size is weaker at judging authorisation than a frontier model: it may");
+  lines.push("describe a legitimate response as a vulnerability. Findings are limited to what");
+  lines.push("it actually observed, and the section above is scored by the harness, not the model.");
   lines.push("");
 
   const reportPath = join(OUT_DIR, "AI-AGENT-REPORT.md");

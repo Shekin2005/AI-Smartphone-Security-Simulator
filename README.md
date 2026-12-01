@@ -581,3 +581,46 @@ Educational simulation only. The accounts, balances and grades are invented.
 The attacks against them are real: the SQL injection executes on the local
 PostgreSQL instance and the confirmed weaknesses were found by running the
 suites, not authored as sample output. No external system is targeted.
+
+---
+
+## Keeping it running (Windows)
+
+The site depends on three things: Docker Desktop's engine, the containers, and
+PostgreSQL. Containers restart themselves once the engine exists, but Docker
+Desktop does not always start after a reboot, and when its engine is absent
+nothing listens on port 80 and the site is unreachable.
+
+`tools/keep-site-up.ps1` closes that gap. It checks the health endpoint, starts
+Docker Desktop if the engine is down, brings the stack up with `--env-file
+.env.stack`, then waits for the site to answer. When the site is already up it
+exits immediately, so a check costs one HTTP request.
+
+```powershell
+# one-time: register a task that runs at sign-in and every 5 minutes
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-keepalive.ps1
+
+# run it by hand at any time
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\keep-site-up.ps1
+
+# remove it
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-keepalive.ps1 -Uninstall
+```
+
+Every run appends to `tools/out/keep-site-up.log`, so a failure leaves evidence
+rather than silence:
+
+```text
+14:21:58  --- run started ---
+14:22:04  site not answering
+14:22:10  engine responding, bringing the stack up
+14:22:11     Container sim-app Started
+14:22:16  site healthy again
+```
+
+The `--env-file .env.stack` flag matters. That file is what points the app at the
+PostgreSQL instance on this machine; without it Compose substitutes the loopback
+URL from `.env` and the app cannot reach a database.
+
+This only helps while the machine is powered on and connected. For a site that
+stays up without the computer, the stack has to run on a host that is always on.

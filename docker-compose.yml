@@ -112,6 +112,7 @@ services:
       AI_LLM_KEY: ${AI_LLM_KEY:-}
       AI_LLM_BASE: ${AI_LLM_BASE:-}
       AI_MODEL: ${AI_MODEL:-}
+      AI_MODEL_FALLBACK: ${AI_MODEL_FALLBACK:-}
 
     depends_on:
       db:
