@@ -16,11 +16,11 @@ Each has a matching `.pdf` exported from the `.docx`.
 The title block carries five placeholders, because these are not mine to
 invent:
 
-- `[Student name]`
-- `[Student ID]`
-- `[Module code and title]`
-- `[University / Department]`
-- `[Supervisor]`
+- `Shekin David Raj`
+- `400306446`
+- `COMP 3123 FA01 Security 2026 Fall`
+- `Acadia University`
+- `Dr. Amir EAMAN`
 
 They appear on the first page and in the document properties. Replace them in
 Word, then save — the properties update with the body text only if you edit
