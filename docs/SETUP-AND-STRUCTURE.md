@@ -78,7 +78,7 @@ The repository has 149 tracked files. Table 3 groups the ones that matter, so yo
 | `docs/` | Reports, screenshots and the document builders |
 | `slides/` | Deck builders and their verification scripts |
 
-Two things are worth knowing about this layout. First, `schema.sql` is **not** copied into the Docker image and `server.js` never reads it, so a fresh database stays empty until you apply it yourself. Second, the pentest tools in `tools/` are copied into the image, which is why the AI agent can run from inside the container with no extra service and no Docker socket.
+Two things are worth knowing about this layout. First, every `.sql` file is copied into the image and `docker/bootstrap.mjs` applies them all on first start, then seeds the lab accounts if the `users` table is empty — so `docker compose up` on a fresh clone needs no manual schema step. The sections below still show how to apply the schema and create accounts by hand, because that path remains useful for an external database or when `SEED_DEMO_ACCOUNTS=false`. Second, the pentest tools in `tools/` are copied into the image, which is why the AI agent can run from inside the container with no extra service and no Docker socket.
 
 # 4. Clean-up before you move
 
@@ -215,7 +215,9 @@ Then open `http://localhost` in a browser. You should see the phone lock screen.
 
 ## 6.8 Create the accounts
 
-No users exist yet. Provision the two scan accounts with known TOTP secrets, which is what makes the pentest tools able to log in unattended.
+On the bundled-database path no manual step is needed: the first start seeds three accounts with known TOTP secrets — `scan-bank`, `scan-student` and the `professor` administrator — and prints them once in `docker compose logs app`. Skip to section 7 if that covers you.
+
+The commands below are for the other cases: an external database you manage yourself, a stack started with `SEED_DEMO_ACCOUNTS=false`, or an extra account on an existing deployment. They provision an account with a known TOTP secret, which is what makes the pentest tools able to log in unattended.
 
 ```bash
 DATABASE_URL="postgresql://smartphone:pw@localhost:5432/smartphone_security" \
@@ -330,17 +332,12 @@ Table 9 lists every variable the application and its tools read, with the compon
 | `AI_LLM_BASE` | ai-agent | No | Defaults to an NVIDIA endpoint |
 | `AI_MODEL` | ai-agent | No | Defaults to a small Nemotron model |
 | `AI_MAX_STEPS` | ai-agent | No, default 16 | Run ends early or overruns |
-| `PENTEST_BASE` | suite | No | Defaults to the author's hostname |
+| `PENTEST_BASE` | suite | No | Defaults to `http://localhost` |
 | `PENTEST_BANK_USER` and related | suite | No | Defaults to the demo accounts |
 
-There is one gap worth knowing about. `.env.stack.example` lists `AI_LLM_KEY`, but `docker-compose.yml` does not pass it into the container, so setting it there has no effect and the agent silently uses the key compiled into `tools/ai-agent.mjs`. To actually use your own key, add it to the `environment:` block of the `app` service:
+The `app` service receives `AI_LLM_KEY`, `AI_LLM_BASE`, `AI_MODEL` and `AI_MODEL_FALLBACK` from `.env.stack`, so setting them there takes effect without editing anything. Leave `AI_LLM_KEY` empty to use the free key compiled into `tools/ai-agent.mjs`, or point the agent at a local model instead — `README.md`, section "AI model options", documents the Ollama setup with measured timings.
 
-```yaml
-      AI_LLM_KEY: ${AI_LLM_KEY:-}
-      AI_MODEL: ${AI_MODEL:-}
-```
-
-Then restart with `docker compose --env-file .env.stack up -d`.
+After changing `.env.stack`, restart with `docker compose --env-file .env.stack up -d`.
 
 # 10. The pentest engines on the new machine
 
@@ -389,27 +386,24 @@ node tools/start-shannon.mjs
 
 The bridge listens on port 7071 on the host. From inside the app container that address is `host.docker.internal:7071`.
 
-# 11. Secret hygiene: action required
+# 11. Secret hygiene
 
-`tools/ai-agent.mjs` contains a fallback API key in source, at the `LLM_KEY` constant, so that a fresh clone runs with no setup. That is a reasonable choice for a teaching lab and an unacceptable one for anything else. The key has appeared in this repository's history and in a duplicate copy of the tree, so it must be treated as public and rotated.
+`tools/ai-agent.mjs` carries a free-tier NVIDIA key in source, deliberately, so the AI agent can be demonstrated with no sign-up. The owner made that call knowingly; this section records the decision and the two ways to avoid it, not an open problem.
 
-Four steps, in order:
+::: table Table 10a. Three ways to run the agent, in increasing order of hygiene.
+| Approach | What you need | Trade-off |
+| Compiled free key (default) | nothing | The key is public. Fine for a graded demo; wrong for anything published beyond the course. |
+| Your own key | `AI_LLM_KEY` in `.env.stack` | Private to you, but still a live credential in a config file. |
+| Local Ollama | `AI_LLM_BASE=http://host.docker.internal:11434/v1` and `AI_MODEL=qwen2.5:3b` | No key, no account, works offline. Needs one `ollama pull` (1.9 GB). |
 
-1. Revoke the existing key at the provider console.
-2. Remove the fallback so the agent fails loudly instead of silently using a shared credential:
+If the repository is ever made public beyond the course, assume every secret that has been committed is compromised — rotate the NVIDIA key at <https://build.nvidia.com>, and replace `SESSION_SECRET` and `TOTP_ENCRYPTION_KEY` with freshly generated values:
 
-```javascript
-const LLM_KEY = process.env.AI_LLM_KEY;
-if (!LLM_KEY) {
-  console.error("[agent] AI_LLM_KEY is not set. Refusing to run.");
-  process.exit(1);
-}
+```bash
+openssl rand -base64 48   # SESSION_SECRET
+openssl rand -hex 32      # TOTP_ENCRYPTION_KEY
 ```
 
-3. Pass the key through the environment, per section 9.
-4. Delete `.shannon-target/`, which contains a second copy of the same string.
-
-If the repository is ever made public, assume every secret that has been committed is compromised, including `SESSION_SECRET` and `TOTP_ENCRYPTION_KEY` from any committed environment file.
+Note that changing `TOTP_ENCRYPTION_KEY` breaks MFA for every existing account, because the stored secrets were encrypted with the old key. Generate a new database at the same time, or keep the original key.
 
 # 12. Troubleshooting
 
@@ -441,7 +435,7 @@ Work down this list on the new machine. Each line is a command with an expected 
 | Application alive | `curl -fsS http://localhost/api/health` | HTTP 200, running status |
 | Schema applied | `psql "$DATABASE_URL" -c "\dt"` | users, student_profiles and the rest present |
 | Lab rows seeded | `psql "$DATABASE_URL" -c "select count(*) from lab_sqli_demo;"` | 4 |
-| Accounts exist | `psql "$DATABASE_URL" -c "select username, app from users;"` | scan-bank and scan-student |
+| Accounts exist | `psql "$DATABASE_URL" -c "select username, app from users;"` | scan-bank, scan-student and professor |
 | Browser | open the site | phone lock screen |
 | Login | passcode, password, TOTP | dashboard for that app |
 | Suite | `npm run pentest` | 12 checks, report written |
@@ -451,19 +445,17 @@ Work down this list on the new machine. Each line is a command with an expected 
 
 Table 13 is the short version of the whole document, in the order to do it.
 
-::: table Table 13. The complete sequence for a new machine.
+::: table Table 13. The complete sequence for a new machine, bundled-database path.
 | Step | Action |
-| 1 | Install Docker, Git and PostgreSQL on the new machine |
+| 1 | Install Docker Desktop or Docker Engine + Compose v2 |
 | 2 | `git clone` the repository into a clean parent directory |
-| 3 | Create the database, then apply `schema.sql` with psql |
-| 4 | Copy `.env.stack.example` to `.env.stack` and fill in the four required values |
-| 5 | `docker compose --env-file .env.stack up -d --build` |
-| 6 | `curl http://localhost/api/health` until it returns 200 |
-| 7 | Run `create-scan-account.js` twice, for bank and acadia, and record both TOTP secrets |
-| 8 | Open the site and sign in with a TOTP code from `tools/totp-code.mjs` |
-| 9 | Run `npm run pentest` to confirm the suite reproduces its twelve checks |
-| 10 | Set your own `AI_LLM_KEY`, then run the agent |
-| 11 | Only if you need the pipeline: start Shannon under WSL2 with a matching bridge token |
-| 12 | Repoint `PUBLIC_ORIGIN` and `SITE_ADDRESS` once the final URL is known |
+| 3 | `docker compose up -d --build` — PostgreSQL, the schema, and the three lab accounts all come up automatically |
+| 4 | `curl http://localhost/api/health` until it returns 200 |
+| 5 | Read the seeded credentials once: `docker compose logs app` |
+| 6 | Open the site and sign in with a TOTP code from `tools/totp-code.mjs` |
+| 7 | Run `npm run pentest` to confirm the suite reproduces its twelve checks |
+| 8 | Run the AI agent from the UI; it needs no key |
+| 9 | Only if you need the pipeline: start Shannon under WSL2 with a matching bridge token |
+| 10 | Repoint `PUBLIC_ORIGIN` and `SITE_ADDRESS` once the final URL is known |
 
-Two warnings carry over from the sections above and bear repeating here. The database schema is never applied automatically, so step 3 is mandatory even though the app starts without it and then fails on first use. And `TOTP_ENCRYPTION_KEY` must be the original value if you are pointing at an existing database, because generating a new one silently breaks every account's MFA.
+The bundled path needs no `.env.stack` at all: every variable has a working default, and the schema plus accounts are applied by `docker/bootstrap.mjs` on first start. The manual path in sections 6 and 9 is for an external database — in that case apply `schema.sql` yourself (step 3 of section 6), provision accounts with `create-scan-account.js`, and mind the warning that `TOTP_ENCRYPTION_KEY` must be the original value when pointing at an existing database, because a new one silently breaks every account's MFA.

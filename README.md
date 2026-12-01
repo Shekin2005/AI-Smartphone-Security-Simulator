@@ -311,7 +311,7 @@ verified ground truth. All three run from the website **and** from a terminal.
 
 | Where | Button | Runs |
 | --- | --- | --- |
-| Attack Lab | **▶ Run Exploit** | `POST /api/lab/exploit/sqli` |
+| Attack Lab | **💥 Run SQL Injection** | `POST /api/lab/exploit/sqli` |
 | Attack Lab | **▶ Run Manual Pentest** | `tools/pentest-suite.mjs` |
 | Attack Lab | **⤓ Download report** | `GET /api/pentest/report?download=1` |
 | AI Pentest | **Bank / School / Both** | scope passed to `tools/ai-agent.mjs` as `AI_TARGET` |
@@ -435,9 +435,9 @@ A recording order that shows the whole argument in about eight minutes.
 3. Type `AC00000063` → **Lookup**. The panel answers with that student's name
    and balance — a record belonging to someone else. That is finding 1,
    demonstrated from the phone UI rather than from a terminal.
-4. **Attack Lab** → **▶ Run Exploit**. Instant. Parameterised 0 rows, injected
-   2 rows, and the leaked rows printed with their secrets — a live injection
-   against the running database.
+4. **Attack Lab** → **💥 Run SQL Injection**. Instant. Parameterised 0 rows,
+   injected 2 rows, and the leaked rows printed with their secrets — a live
+   injection against the running database.
 5. **Attack Lab** → **▶ Run Manual Pentest**. About a minute, 12 checks,
    3 confirmed vulnerabilities, then the report link.
 6. **AI Pentest** → choose **Bank**, 5 decisions → **▶ Run**. The model's own

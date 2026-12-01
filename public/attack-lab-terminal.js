@@ -63,14 +63,11 @@
   }
 
   // Greet once, the first time the screen is opened, so the transcript is not
-  // an empty box on arrival.
+  // an empty box on arrival. An untouched terminal starts empty (the idle hint
+  // is drawn by CSS while it is empty), so nothing needs clearing here.
   function welcome() {
     if (welcomed) return;
     welcomed = true;
-
-    if (output.textContent.trim() === "[idle] waiting for a run...") {
-      reset();
-    }
 
     for (const line of BANNER) {
       append(line);

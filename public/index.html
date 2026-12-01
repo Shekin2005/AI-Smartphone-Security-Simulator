@@ -966,7 +966,7 @@
 
     <pre id="ai-agent-log"
          class="pt-terminal"
-         aria-live="polite">[idle] waiting for a run...</pre>
+          term-text="waiting for a run..." aria-live="polite"></pre>
 
     <!-- Legacy AI Defender controls. Kept in the DOM, visually hidden, because
          app.js still binds to them; removing them would throw on load. -->
@@ -1022,7 +1022,7 @@
 
     <pre id="lab-pentest-output"
          class="pt-terminal"
-         aria-live="polite">[idle] waiting for a run...</pre>
+          term-text="waiting for a run..." aria-live="polite"></pre>
 
     <!-- A real prompt. Commands are split into argv and run without a shell,
          with the binary allowlisted and targets restricted to this lab, so this
@@ -1037,7 +1037,6 @@
                aria-label="Terminal command">
     </div>
 
-    <span class="pt-label">Real SQL injection</span>
 
     <div class="pt-row">
         <div style="flex:2 1 150px">
@@ -1059,12 +1058,11 @@
         <button type="button" id="lab-exploit-run">💥 Run SQL Injection</button>
     </div>
 
-    <p class="pt-status" id="lab-exploit-status">Idle.</p>
 
     <pre id="lab-exploit-output"
          class="pt-terminal"
          style="min-height:120px;max-height:30vh"
-         aria-live="polite">[idle] waiting for an exploit...</pre>
+          term-text="waiting for an exploit..." aria-live="polite"></pre>
 
 </section>
 
