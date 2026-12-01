@@ -187,6 +187,7 @@ docker compose --env-file .env.stack up -d --build
 | `SEED_DEMO_ACCOUNTS` | `true` | Set `false` to start with no accounts |
 | `LAB_VULNERABLE_MODE` | `true` | Enables the deliberately vulnerable lab endpoints |
 | `AI_LLM_KEY` | built-in free key | Overrides the key baked into `tools/ai-agent.mjs` |
+| `AI_LLM_BASE` | hosted NVIDIA API | Any OpenAI-compatible endpoint, such as a local Ollama |
 | `SHANNON_BRIDGE_TOKEN` | empty | Enables the Shannon pipeline button |
 
 The two development secrets are fine for a local demo. **Replace both** before
@@ -296,7 +297,7 @@ node create-scan-account.js --app acadia --role admin --username professor --pas
 | `npm ci` fails in the build with `EUSAGE` | `package.json` and `package-lock.json` out of sync | `npm install --package-lock-only`, commit the lockfile, rebuild |
 | Every TOTP code is rejected | The authenticator's clock has drifted | Enable automatic time sync, or use `node tools/totp-code.mjs <SECRET>` |
 | Scan buttons report a connection error | `TOOL_BASE_URL` points somewhere the app cannot reach | Leave it at the default `http://127.0.0.1:3000` for a Docker stack |
-| AI agent finishes with no findings | Free LLM key rate-limited or revoked | Set `AI_LLM_KEY` to your own key from <https://build.nvidia.com> |
+| AI agent finishes with no findings, log shows `LLM 401/402/403` | The compiled key was refused; the endpoint is fine | Switch to a local model (`AI_LLM_BASE=http://host.docker.internal:11434/v1`, `AI_MODEL=qwen2.5:3b`) or set `AI_LLM_KEY` to your own key |
 | App restarts and the site will not load, `ECONNREFUSED 127.0.0.1:5432` in the log | Compose read a `.env` file in the directory and substituted its localhost `DATABASE_URL`; inside the container that address is the app itself | Handled by `docker/entrypoint.sh`, which rebuilds the URL against `db`; pull and rebuild |
 
 ---
@@ -496,6 +497,30 @@ Tool overrides, when running a scanner from a terminal:
 | `AI_TARGET` | `both` | agent scope: `bank`, `school`, or `both` (the terminal sets this) |
 | `AI_MAX_STEPS` | `16` | AI agent decision budget (the terminal offers 3, 5 or 8) |
 | `AI_LLM_KEY` | built-in free key | AI agent key override |
+| `AI_LLM_BASE` | hosted NVIDIA API | Any OpenAI-compatible endpoint, such as a local Ollama |
+
+### AI model options
+
+The agent speaks to any OpenAI-compatible `/chat/completions` endpoint, so the
+model does not have to be the one compiled in.
+
+| Option | What to set | Notes |
+| --- | --- | --- |
+| Hosted NVIDIA (default) | nothing | A free-tier key is compiled in; no card needed. If it is ever refused, the run prints exactly which variables to change. |
+| Local Ollama | in `.env.stack`: `AI_LLM_BASE=http://host.docker.internal:11434/v1`, `AI_MODEL=qwen2.5:3b`, `AI_MODEL_FALLBACK=qwen2.5:3b` | No account, no key, works offline. Needs `ollama pull qwen2.5:3b` (1.9 GB). |
+| Any other provider | `AI_LLM_BASE`, `AI_MODEL`, `AI_LLM_KEY` | OpenRouter, Groq, vLLM, LM Studio — anything speaking the OpenAI chat format. |
+
+Speed matters more than size for a multi-step agent. Measured on the development
+machine (8 cores, CPU-only inference): `qwen2.5:3b` answers a tool-calling turn
+in about 3 seconds warm, so a 10-step run finishes in under a minute. The
+`qwen3` models think before answering and take 60–75 seconds per turn on the
+same hardware, which overruns the agent's per-call timeout.
+
+A small local model is also weaker at judging authorisation. In the verified run
+it found the tuition IDOR and reported it, but it also described its own account
+listing as an exposure — a false positive the harness separates out by scoring
+every claim against the responses the model actually received. That trade is the
+price of a model that needs no key.
 
 ---
 
@@ -517,7 +542,8 @@ The known weaknesses are listed in `tools/out/PENTEST-REPORT.md` with fixes.
 
 The AI agent ships with a free-tier LLM key committed on purpose so a marker can
 run it without signing up for anything. If you fork this project, replace it with
-your own from <https://build.nvidia.com>.
+your own from <https://build.nvidia.com>, or run the agent against a local Ollama
+model and need no key at all.
 
 ---
 
@@ -568,11 +594,11 @@ PROJECT_GUIDE.md          Design notes
 - The SQL injection reads only. Its transaction is `READ ONLY`, its target
   rows are pinned by a `MATERIALIZED` CTE, and it cannot reach another table.
 - No fuzzing beyond the targeted injection probes in the suite.
-- The AI agent runs on a free hosted model. The default is a small, fast
-  tool-calling model (well under a second per decision); if that endpoint fails,
-  the agent falls back to a second free model and names the one it used in the
-  report. It does not always self-report findings, so the harness also confirms
-  findings deterministically from the responses the model actually received.
+- The AI agent runs on a small free model: either the hosted NVIDIA endpoint by
+  default, or a local Ollama model with no key at all (see AI model options).
+  It does not always self-report findings, so the harness also confirms findings
+  deterministically from the responses the model actually received — and a small
+  model can also over-report, which the harness separates out the same way.
 - The comparison's AI column is single-run, not averaged.
 
 ---
