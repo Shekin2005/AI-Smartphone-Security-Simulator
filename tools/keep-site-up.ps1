@@ -110,12 +110,17 @@ if ((Test-Path $logFile) -and ((Get-Item $logFile).Length -gt 512KB)) {
 
 Write-RunLog '--- run started ---'
 
-if (-not $Force -and (Test-SiteHealthy)) {
-    Write-RunLog 'site already healthy, nothing to do'
-    exit 0
+# Check first, then decide what to log. Reporting 'site not answering' before
+# looking is what made a -Force run look like an outage in the log.
+if (Test-SiteHealthy) {
+    if (-not $Force) {
+        Write-RunLog 'site already healthy, nothing to do'
+        exit 0
+    }
+    Write-RunLog 'site healthy, continuing because -Force was given'
+} else {
+    Write-RunLog 'site not answering'
 }
-
-Write-RunLog 'site not answering'
 
 $docker = Resolve-DockerCli
 if (-not $docker) {
