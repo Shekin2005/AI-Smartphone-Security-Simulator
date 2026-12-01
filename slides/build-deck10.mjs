@@ -172,7 +172,7 @@ function table(s, rows, { x, y, w, colW, rowH = 0.33, border = LINE }) {
   text(s, "A Comparative Study Using a Smartphone Security Simulator", 0.95, 3.7, 10.5, 0.42, 17, TEXT);
 
   text(s,
-    "Four testing engines, one target, three known vulnerabilities, and the industry evidence that explains the result.",
+    "Four testing engines, one target, five confirmed findings, and the industry evidence that explains the result.",
     0.95, 4.18, 10.2, 0.6, 11.5, MUTED, { ls: 1.25 });
 
   // credentials
@@ -546,7 +546,7 @@ The middle screenshot is the student portal; the left is the banking app. On the
   // Countermeasures
   label(s, "Countermeasures implemented and tested", 0.6, 4.28, 7.7, EMERALD);
   const cm = [
-    ["Parameterised queries", "every Acadia, transfer and school statement"],
+    ["Parameterised queries", "every account, transfer and school statement"],
     ["Role-based access control", "student session against admin routes returns 403"],
     ["Argon2id password hashing", "TOTP secrets encrypted with AES-256-GCM"],
     ["MFA and session handling", "regenerate() on login, HttpOnly + SameSite cookies"],
@@ -602,15 +602,15 @@ On the right: the controls that held. This is the honest picture - most of this 
     [CELL("Ground truth reported"), CELL("3 of 3", EMERALD, true), CELL("3 of 3", EMERALD, true), CELL("0 of 3", RED, true), CELL("0 of 3", RED, true)],
     [CELL("Seen but not reported"), CELL("-"), CELL("0"), CELL("1", AMBER, true), CELL("3", AMBER, true)],
     [CELL("False positives"), CELL("0"), CELL("0"), CELL("0"), CELL("2 unverified")],
-    [CELL("Completion"), CELL("complete"), CELL("complete"), CELL("complete"), CELL("aborted")]
+    [CELL("Completion"), CELL("complete"), CELL("complete"), CELL("no finish call", AMBER), CELL("aborted")]
   ], { x: 0.6, y: 2.42, w: 6.55, colW: [1.75, 1.0, 1.05, 1.15, 1.6], rowH: 0.4 });
 
-  text(s, "* 41 s in the recorded run; a measured re-run took 33 s. The agent's wall-clock was not captured by the harness.",
-    0.6, 4.95, 6.55, 0.3, 7.4, MUTED, { italic: true });
+  text(s, "* 41 s in the recorded run; a measured re-run took 33 s. AI agent: nemotron-3.5-lightning-30b-a3b, 5 requests, no finish call, wall-clock not captured.",
+    0.6, 4.95, 6.55, 0.34, 7.4, MUTED, { italic: true });
 
   s.addImage({
     path: path.join(here, "fig-results.png"),
-    x: 7.4, y: 2.3, w: 5.35, h: 5.35 * (1080 / 1890)
+    x: 7.4, y: 2.3, w: 5.35, h: 5.35 * (1028 / 1890)
   });
 
   panel(s, 0.6, 5.42, 6.55, 1.35, PANEL2, RED);
@@ -619,12 +619,12 @@ On the right: the controls that held. This is the honest picture - most of this 
     "It tested a non-existent ID (404), then a real one, and received another user's record. It then discarded a correct conclusion: \"a 200 to a GET is normal\" - true in general, false here. It never fetched its own record first, so it had no baseline.",
     0.8, 5.78, 6.15, 0.95, 8.6, TEXT, { ls: 1.15 });
 
-  text(s, "6 of 12 checks saw the flaw the agent dismissed - the difference is a deterministic predicate, not a better model.",
+  text(s, "One check in twelve saw that flaw by construction - the difference is a deterministic predicate, not a better model.",
     0.6, 6.85, 12.13, 0.3, 8.6, CYAN, { italic: true });
 
   notes(s, `[1:30] This is the result slide, and it needs to be read honestly.
 
-Twelve scripted checks, nine passed, three found a weakness, none inconclusive. Manual review found the same three. The single AI agent made eighteen requests and reported zero. Shannon ran for forty-two minutes, produced analysis on all three, and then the provider cut the key before the reporting agent ran, so no consolidated report exists.
+Twelve scripted checks, nine passed, three found a weakness, none inconclusive. Manual review found the same three. The single AI agent made five requests, used every step it was given, never called finish, and reported zero. Shannon ran for forty-two minutes, produced analysis on all three, and then the provider cut the key before the reporting agent ran, so no consolidated report exists.
 
 The row that matters is "seen but not reported". The agent's own traffic contained another user's tuition record. My harness counted it. The model did not.
 
@@ -688,7 +688,7 @@ One note on timing: I did not record the agent's wall-clock, so I am not quoting
 
   notes(s, `[1:00] Bring it together.
 
-Industries are moving toward AI for four reasons: speed, cost per host, scale, and the ability to run continuously rather than once a year. Those are real advantages and my results do not contradict them - eighteen requests in seconds against hours of manual work is a genuine difference.
+Industries are moving toward AI for four reasons: speed, cost per host, scale, and the ability to run continuously rather than once a year. Those are real advantages and my results do not contradict them - a handful of requests in seconds against hours of manual work is a genuine difference.
 
 But the limitations are equally real. It missed two of three findings and reported none of them. Model access is a single point of failure: a revoked key ended a forty-two-minute run. Human validation is still required, because something has to decide whether a response means anything. And my experiment cannot prove a cost saving - one target is not an economics study.
 
