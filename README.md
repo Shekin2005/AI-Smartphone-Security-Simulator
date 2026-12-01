@@ -14,6 +14,24 @@ rather than asserted.
 
 ---
 
+## Contents
+
+- [What this project is about](#what-this-project-is-about)
+- [What is in the phone](#what-is-in-the-phone)
+- [Architecture](#architecture)
+- [Technical areas](#technical-areas)
+- [Setup on a new machine](#setup-on-a-new-machine)
+- [Penetration testing](#penetration-testing)
+- [Results](#results)
+- [Demo walkthrough](#demo-walkthrough)
+- [Lab accounts](#lab-accounts)
+- [Configuration](#configuration)
+- [Security posture](#security-posture)
+- [Project layout](#project-layout)
+- [Documentation](#documentation)
+- [Limitations](#limitations)
+- [Keeping it running (Windows)](#keeping-it-running-windows)
+
 ## What this project is about
 
 Security tooling is easy to run and hard to evaluate. A scanner prints a list of
